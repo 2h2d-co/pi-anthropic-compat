@@ -165,7 +165,6 @@ for (const { modelId, keepRecentTokens, strictLimit, shellFirst = false } of sce
         model: modelId,
         env: {
           PI_CODING_AGENT_DIR: agent,
-          PI_TELEMETRY: "0",
         },
         args: [
           "--thinking",
