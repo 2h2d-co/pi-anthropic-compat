@@ -355,6 +355,10 @@ the settings menu, automatic/manual compaction, repeated summaries, durable
 replay, forks, branch navigation, cancellation, and concurrent session changes.
 Retained-history tests cover safe-boundary selection, token targets, thinking,
 effort instructions, changed system/tools/content, and cold session resume.
+Startup tests run a prompt, another extension's user message, and compaction
+while an earlier extension's `session_start` handler still runs. Pi accepts
+them in that window, and the extension handles them before its own
+`session_start` handler has run.
 
 `npm test` and `npm run test:live` remove an inherited `PI_PACKAGE_DIR` from
 their test processes, so in-process tests read the repository Pi's own metadata.
