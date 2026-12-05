@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Add the file-only `endpoints` setting. It lists the Anthropic Messages endpoints where native
+  compaction runs, keyed by URL, with the models known to support it and whether to ask the
+  endpoint's Models API about other models. The built-in entry configures `https://api.anthropic.com`
+  with live checks, and a configuration file can replace it. A model listed for its endpoint skips
+  the Models API request before each native compaction.
+- Serve native compaction for every Anthropic Messages provider whose base URL matches a
+  configured endpoint, not only Pi's `anthropic` provider. A second `models.json` provider at
+  `https://api.anthropic.com` with its own API key now works next to a Claude subscription login.
+  A gateway that forwards native compaction, such as an OpenCode Console connection to an
+  Anthropic key, works once configured. The extension wraps such a provider's requests from the
+  first request that uses it, including a request sent while Pi is still starting the session.
+
+### Changed
+
+- Drop the built-in list of supported model IDs. The Models API now decides for every model on
+  `https://api.anthropic.com` that the configuration does not list, so a new Claude model works
+  without a new release. A model the Models API reports as unsupported, such as Haiku 4.5, now
+  shows a warning when native compaction is enabled, and Pi's ordinary compaction runs.
+
 ## [0.0.25] - 2026-11-28
 
 ### Changed

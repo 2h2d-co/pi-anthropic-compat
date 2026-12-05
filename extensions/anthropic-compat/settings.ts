@@ -10,14 +10,14 @@ import {
   type SettingsField,
   type SettingsMenuFactory,
 } from "../settings-menu.ts";
-import { SettingsStore, type SettingValues } from "../settings-store.ts";
+import { SettingsStore, type SettingValue, type SettingValues } from "../settings-store.ts";
 import {
   readSessionSettings,
   sessionSettingsEntry,
   type SettingsSessionContext,
 } from "../settings-session.ts";
 import { loadConfig, parseConfig, type Config } from "./config.ts";
-import { eligibleModel } from "./protocol.ts";
+import { nativeSupport } from "./protocol.ts";
 import { object } from "./json.ts";
 
 export const settingFields: SettingsField[] = [
@@ -78,7 +78,11 @@ export function loadSessionConfig(
 /** The menu edits only its fields. Other configuration, such as `summaryInstructions`, stays in files. */
 function menuValues(config: Config): SettingValues {
   return Object.fromEntries(
-    Object.entries(config).filter(([id]) => settingFields.some((field) => field.id === id)),
+    Object.entries(config).filter(
+      (entry): entry is [string, SettingValue] =>
+        settingFields.some((field) => field.id === entry[0]) &&
+        (entry[1] === null || typeof entry[1] !== "object"),
+    ),
   );
 }
 
@@ -116,12 +120,15 @@ export function registerSettings(
             current: menuValues(state.get(ctx)),
             session: readSessionSettings(ctx, SESSION_SETTINGS_TYPE, settingFields).session,
             fields: settingFields,
-            status: (values) =>
-              !values["enabled"]
-                ? "Native compaction off: Pi creates new summaries."
-                : eligibleModel(ctx.model)
-                  ? "Native compaction on. Live API capability is checked when compacting."
-                  : "Native compaction configured on; inactive for this model or endpoint.",
+            status: (values) => {
+              if (!values["enabled"]) return "Native compaction off: Pi creates new summaries.";
+              const support = nativeSupport(ctx.model, state.get(ctx).endpoints);
+              if (support === "listed") return "Native compaction on for this model.";
+              if (support === "live") {
+                return "Native compaction on. Live API capability is checked when compacting.";
+              }
+              return "Native compaction configured on; inactive for this model or endpoint.";
+            },
             prepare: (signal) => waitForSettingsIdle(() => ctx.waitForIdle(), signal),
             guard: () => {
               if (

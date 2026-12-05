@@ -26,7 +26,8 @@ a signed summary from Anthropic using `compact-2026-09-04`.
 The extension:
 
 - uses Pi's Anthropic serializer and authentication;
-- checks the selected model's live compaction capability before summarizing;
+- checks the selected model's live compaction capability before summarizing,
+  unless the model is listed for its endpoint;
 - preserves the complete signed block, including opaque fields;
 - summarizes the full active conversation or an older range with recent messages retained;
 - sends the signed block first on later Anthropic requests;
@@ -144,17 +145,32 @@ summaries still replay until another Pi compaction replaces them.
 
 ### Models and endpoints
 
-This version supports the direct Claude API and these documented model IDs:
+Native compaction serves Anthropic Messages models whose base URL matches a
+configured endpoint. The default endpoint is the direct Claude API,
+`https://api.anthropic.com`. The provider name does not matter, so a second
+`models.json` provider at that URL with its own API key qualifies next to a
+Claude subscription login.
 
-- `claude-haiku-5-5`
-- `claude-sonnet-5-5`, `claude-sonnet-5`, `claude-sonnet-4-6`
-- `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-opus-4-7`, `claude-opus-4-6`
-- `claude-fable-5-2`, `claude-fable-5-1`, `claude-fable-5`
-- `claude-mythos-5-1`, `claude-mythos-5`, `claude-mythos-preview`
+The extension has no built-in model list. For a model the endpoint does not
+list, it asks the endpoint's Models API before each native compaction. Haiku
+4.5, for example, reports no support. A model listed for the endpoint skips that
+request. The `endpoints` setting under [Settings](#settings) adds endpoints,
+lists models, and turns live checks off.
 
-The live Models API must also report support. Haiku 4.5 does not support native
-on-demand compaction. Unsupported models, other providers, and proxies retain
+An endpoint other than Anthropic's must forward the request body, the
+`compact-2026-09-04` beta, and the signed block unchanged. OpenRouter drops the
+`compaction` field, and OpenCode's managed Claude endpoints drop the beta, so
+neither serves native compaction. An OpenCode Console connection to your own
+Anthropic key forwards both. It has no Models API, so list its models and turn
+live checks off. Models at other base URLs, unlisted models at an endpoint
+without live checks, and models the Models API reports as unsupported retain
 Pi's ordinary compaction behavior.
+
+The extension wraps the Anthropic Messages requests of Pi's `anthropic`
+provider from startup. It wraps another provider when a request uses a model at
+a configured endpoint. The wrapper uses Pi's own Anthropic Messages client.
+Providers that add their own request handling, such as Pi's `opencode` and
+`cloudflare-ai-gateway`, are not supported as endpoints.
 
 **Pi's virtual models are not supported.** Native compaction checks the
 selected model, not the model that answers a request. Pi's experimental virtual models, registered with
@@ -300,6 +316,56 @@ effect when a session starts or reloads.
 }
 ```
 
+`endpoints` is a file-only setting. It names the Anthropic Messages endpoints
+where native compaction runs, keyed by URL. The built-in value configures the
+direct Claude API with live checks:
+
+```json
+{
+  "endpoints": {
+    "https://api.anthropic.com": { "models": [], "liveCheck": true }
+  }
+}
+```
+
+An entry applies to models whose base URL has the same scheme, host, and port
+and whose path equals the entry's path or lies below it. The longest matching
+path wins. Query and fragment are ignored on both sides. An entry replaces the
+inherited entry for the same URL, including the built-in one, and leaves the
+others in place. Each entry accepts:
+
+| Field       | Accepted values             | Default |
+| ----------- | --------------------------- | ------- |
+| `models`    | Array of nonempty model IDs | `[]`    |
+| `liveCheck` | `true` or `false`           | `true`  |
+
+A listed model is treated as supporting native compaction without a Models API
+request. An unlisted model is checked through the endpoint's Models API when
+`liveCheck` is `true`, and uses Pi's ordinary compaction when it is `false`.
+This example skips the live check for known Anthropic models and adds an
+OpenCode Console connection to an Anthropic key:
+
+```json
+{
+  "endpoints": {
+    "https://api.anthropic.com": {
+      "models": ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+    },
+    "https://opencode.ai/inference/custom/<connection-id>/messages": {
+      "models": ["claude-opus-5-5", "claude-sonnet-5-5"],
+      "liveCheck": false
+    }
+  }
+}
+```
+
+That connection serves only `/messages`, and Pi's Anthropic client appends
+`/v1/messages` to a base URL. A `models.json` provider for it therefore uses a
+base URL that ends in `#`, such as
+`https://opencode.ai/inference/custom/<connection-id>/messages#`. The appended
+path lands in the fragment, which is not sent. A change to `endpoints` takes
+effect when a session starts or reloads.
+
 A trusted project's `.pi/pi-anthropic-compat.json` overrides global values.
 The menu saves to that file when it already exists. Otherwise it saves globally.
 Untrusted project configuration is ignored. Invalid configuration produces an
@@ -409,7 +475,12 @@ requires the selected Pi to match the repository's Pi development dependency.
 repository's Pi dependency.
 The CLI tests run each of the newest models with full-history and retained-message
 compaction, with both past Anthropic's strict tool limit, and once more starting with a
-shell command, where retained-message compaction must succeed.
+shell command, where retained-message compaction must succeed. Each model also runs
+retained-message compaction through a `models.json` provider at a configured endpoint
+that lists the model with live checks off. Set `PI_ANTHROPIC_LIVE_ENDPOINT` to that
+provider's Pi base URL and `PI_ANTHROPIC_LIVE_ENDPOINT_KEY` to its key. The endpoint
+must forward native compaction and serve the newest models, as an OpenCode Console
+connection to an Anthropic key does. Without both variables those tests fail.
 The default test suite and CI skip live tests.
 Anthropic live runs keep normal tools, extensions, capabilities, and resource
 loading enabled. Test state and prompt-patcher rules are isolated without

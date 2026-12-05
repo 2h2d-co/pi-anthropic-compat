@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { getModel } from "@earendil-works/pi-ai/compat";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import manifest from "../package.json" with { type: "json" };
 type RpcClientModule =
@@ -65,7 +66,27 @@ const scenarios = NEWEST_CLAUDE_MODELS.flatMap((modelId) => [
   // A shell command before the first prompt comes first in Pi's transcript. The extension moves
   // the prompt ahead of it, so keep-tail compaction finds the turns' prompt and tools unchanged.
   { modelId, keepRecentTokens: 1, strictLimit: false, shellFirst: true },
+  // A models.json provider at a configured endpoint that forwards native compaction. The model is
+  // listed for the endpoint with live checks off, so no Models API request is made.
+  { modelId, keepRecentTokens: 1, strictLimit: false, endpoint: true },
 ]);
+const ENDPOINT_PROVIDER = "anthropic-endpoint";
+const ENDPOINT_VARIABLE = "PI_ANTHROPIC_LIVE_ENDPOINT";
+const ENDPOINT_KEY_VARIABLE = "PI_ANTHROPIC_LIVE_ENDPOINT_KEY";
+
+/**
+ * The Pi base URL of an Anthropic Messages endpoint that forwards native compaction, such as an
+ * OpenCode Console connection to an Anthropic key, and the key Pi sends to it. Both come from the
+ * environment, so no account-specific value is committed.
+ */
+function liveEndpoint(): string {
+  const baseUrl = process.env[ENDPOINT_VARIABLE];
+  assert.ok(
+    baseUrl && process.env[ENDPOINT_KEY_VARIABLE],
+    `Set ${ENDPOINT_VARIABLE} and ${ENDPOINT_KEY_VARIABLE} to run the configured-endpoint live tests.`,
+  );
+  return baseUrl;
+}
 const STRICT_FIXTURE_TOOLS = 21;
 const STRICT_FIXTURE = `export default function (pi) {
   for (let index = 0; index < ${STRICT_FIXTURE_TOOLS}; index++) {
@@ -85,12 +106,20 @@ const STRICT_FIXTURE = `export default function (pi) {
   }
 }
 `;
-for (const { modelId, keepRecentTokens, strictLimit, shellFirst = false } of scenarios) {
-  const variant = `keepRecentTokens=${keepRecentTokens}${strictLimit ? ", strict tool limit" : ""}${shellFirst ? ", shell command first" : ""}`;
+for (const {
+  modelId,
+  keepRecentTokens,
+  strictLimit,
+  shellFirst = false,
+  endpoint = false,
+} of scenarios) {
+  const variant = `keepRecentTokens=${keepRecentTokens}${strictLimit ? ", strict tool limit" : ""}${shellFirst ? ", shell command first" : ""}${endpoint ? ", configured endpoint" : ""}`;
   test(
     `live packaged Pi CLI ${modelId} compaction, replay, and resume (${variant})`,
     { skip: process.env["PI_ANTHROPIC_LIVE_TEST"] !== "1", timeout: 300_000 },
     async (t) => {
+      const endpointUrl = endpoint ? liveEndpoint() : undefined;
+      const provider = endpoint ? ENDPOINT_PROVIDER : "anthropic";
       const temporary = await mkdtemp(join(tmpdir(), "anthropic-packaged-cli-"));
       t.after(() => rm(temporary, { recursive: true, force: true }));
       const archive = await packageArchive(root, temporary, process.env["PI_PACKAGE_ARCHIVE"]);
@@ -139,7 +168,28 @@ for (const { modelId, keepRecentTokens, strictLimit, shellFirst = false } of sce
         agentDir: agent,
         provider: "anthropic",
         model: modelId,
+        targetProvider: provider,
       });
+      if (endpointUrl) {
+        // The endpoint serves the same Claude models as Pi's Anthropic catalog.
+        const catalog = getModel("anthropic", modelId);
+        assert.ok(catalog, `Pi's catalog contains ${modelId}.`);
+        const { provider: _provider, api: _api, baseUrl: _baseUrl, ...definition } = catalog;
+        await writeFile(
+          join(agent, "models.json"),
+          JSON.stringify({
+            providers: {
+              [ENDPOINT_PROVIDER]: {
+                baseUrl: endpointUrl,
+                api: "anthropic-messages",
+                // Pi reads the key from the environment, so it is never written to disk.
+                apiKey: `$${ENDPOINT_KEY_VARIABLE}`,
+                models: [definition],
+              },
+            },
+          }),
+        );
+      }
       await writeFile(
         join(agent, "settings.json"),
         JSON.stringify({
@@ -153,7 +203,14 @@ for (const { modelId, keepRecentTokens, strictLimit, shellFirst = false } of sce
       ).trim();
       await writeFile(
         join(agent, "pi-anthropic-compat.json"),
-        JSON.stringify({ enabled: true, keepRecentTokens, summaryInstructions }),
+        JSON.stringify({
+          enabled: true,
+          keepRecentTokens,
+          summaryInstructions,
+          ...(endpointUrl
+            ? { endpoints: { [endpointUrl]: { models: [modelId], liveCheck: false } } }
+            : {}),
+        }),
       );
       const sessionFile = join(temporary, "session.jsonl");
       const strictFixture = join(temporary, "strict-fixture.js");
@@ -161,7 +218,7 @@ for (const { modelId, keepRecentTokens, strictLimit, shellFirst = false } of sce
       const clientOptions = {
         cliPath: cli,
         cwd: temporary,
-        provider: "anthropic",
+        provider,
         model: modelId,
         env: {
           PI_CODING_AGENT_DIR: agent,

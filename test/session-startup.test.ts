@@ -19,7 +19,6 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import anthropicCompat from "../extensions/index.ts";
-import { DEFAULT_CONFIG } from "../extensions/anthropic-compat/config.ts";
 import { object, objects, type JsonObject } from "../extensions/anthropic-compat/json.ts";
 import { PROMPT_FIRST_TYPE } from "../extensions/anthropic-compat/prompt-order.ts";
 import { TEMPLATE_TYPE } from "../extensions/anthropic-compat/protocol.ts";
@@ -34,6 +33,7 @@ import { block, summaryResponse, textResponse } from "./support/fixtures.ts";
 // and run a turn or a compaction in that window, before this extension's `session_start` handler.
 
 const MODEL_ID = "claude-opus-5-5";
+const SECOND_PROVIDER = "anthropic-api";
 
 type SentRequest = { body: JsonObject; afterSetup: boolean };
 
@@ -92,7 +92,28 @@ async function fixture(t: TestContext, config: JsonObject): Promise<Fixture> {
   const modelsPath = join(agentDir, "models.json");
   await writeFile(
     modelsPath,
-    JSON.stringify({ providers: { anthropic: { compat: { supportsMessageThreads: false } } } }),
+    JSON.stringify({
+      providers: {
+        anthropic: { compat: { supportsMessageThreads: false } },
+        // A second direct provider with its own key. The extension registers its provider wrapper
+        // for it when a request needs it, not while the extension loads.
+        [SECOND_PROVIDER]: {
+          baseUrl: "https://api.anthropic.com",
+          api: "anthropic-messages",
+          apiKey: "second-key",
+          models: [
+            {
+              id: MODEL_ID,
+              reasoning: false,
+              input: ["text"],
+              contextWindow: 200_000,
+              maxTokens: 64_000,
+              compat: { supportsMessageThreads: false },
+            },
+          ],
+        },
+      },
+    }),
   );
   const previousAgentDir = process.env["PI_CODING_AGENT_DIR"];
   process.env["PI_CODING_AGENT_DIR"] = agentDir;
@@ -169,10 +190,16 @@ const resourceOptions = {
 
 async function openSession(
   context: Fixture,
-  options: { slow?: InlineExtension; compaction?: boolean; sessionManager: SessionManager },
+  options: {
+    slow?: InlineExtension;
+    compaction?: boolean;
+    sessionManager: SessionManager;
+    provider?: string;
+  },
 ): Promise<AgentSession> {
-  const model = context.modelRuntime.getModel("anthropic", MODEL_ID);
-  assert.ok(model, `Pi supplies anthropic/${MODEL_ID}`);
+  const provider = options.provider ?? "anthropic";
+  const model = context.modelRuntime.getModel(provider, MODEL_ID);
+  assert.ok(model, `Pi supplies ${provider}/${MODEL_ID}`);
   const settingsManager = settings(options.compaction ?? false);
   const resourceLoader = new DefaultResourceLoader({
     cwd: context.cwd,
@@ -242,11 +269,11 @@ const leadsWithBlock = (request: SentRequest | undefined): boolean =>
   JSON.stringify({ role: "assistant", content: [block] });
 
 /** A persisted session with a native checkpoint, closed again. Returns its file. */
-async function compactedSession(context: Fixture): Promise<string> {
+async function compactedSession(context: Fixture, provider = "anthropic"): Promise<string> {
   const manager = SessionManager.create(context.cwd, context.sessionDir);
   const file = manager.getSessionFile();
   assert.ok(file);
-  const session = await openSession(context, { sessionManager: manager });
+  const session = await openSession(context, { sessionManager: manager, provider });
   await bind(context, session);
   await session.prompt("Remember the synthetic project Lantern.");
   await session.compact();
@@ -257,55 +284,58 @@ async function compactedSession(context: Fixture): Promise<string> {
   return file;
 }
 
-for (const keepRecentTokens of [0, 1]) {
-  test(`a prompt sent while session start runs replays the checkpoint and records its request (keepRecentTokens=${keepRecentTokens})`, async (t) => {
-    const context = await fixture(t, { ...DEFAULT_CONFIG, enabled: true, keepRecentTokens });
-    const file = await compactedSession(context);
-    const { hold, extension } = slowSessionStart();
-    const session = await openSession(context, {
-      slow: extension,
-      sessionManager: SessionManager.open(file, context.sessionDir),
+for (const provider of ["anthropic", SECOND_PROVIDER]) {
+  for (const keepRecentTokens of [0, 1]) {
+    test(`a prompt sent while session start runs replays the checkpoint and records its request (${provider}, keepRecentTokens=${keepRecentTokens})`, async (t) => {
+      const context = await fixture(t, { enabled: true, keepRecentTokens });
+      const file = await compactedSession(context, provider);
+      const { hold, extension } = slowSessionStart();
+      const session = await openSession(context, {
+        slow: extension,
+        sessionManager: SessionManager.open(file, context.sessionDir),
+        provider,
+      });
+      t.after(() => session.dispose());
+      const bound = bind(context, session);
+      await hold.started;
+      await session.prompt("Continue.", { expandPromptTemplates: false });
+      assert.equal(context.setup.done, false, "the turn ran before this extension's setup");
+      hold.release();
+      await bound;
+
+      assert.equal(context.requests.length, 1);
+      assert.equal(context.requests[0]?.afterSetup, false);
+      assert.ok(leadsWithBlock(context.requests[0]), "the turn replays the signed block");
+      assert.match(JSON.stringify(context.requests[0]?.body), /Continue\./);
+      assert.equal(
+        JSON.stringify(context.requests[0]?.body).includes("Remember the synthetic"),
+        false,
+      );
+      assert.ok(customEntries(session, TEMPLATE_TYPE).length > 0);
+      assert.equal(customEntries(session, REQUEST_TYPE).length, 2, "both turns are recorded");
+
+      // After setup, compaction builds on the turn recorded in the window.
+      await session.prompt("Another turn after setup.", { expandPromptTemplates: false });
+      await session.compact();
+      const summary = context.requests.at(-1);
+      assert.ok(summary?.body["compaction"]);
+      assert.equal(summary.afterSetup, true);
+      assert.equal(
+        Boolean(activeCheckpoint(session.sessionManager.getBranch())?.retained),
+        keepRecentTokens > 0,
+      );
+      assert.deepEqual(assistantStopReasons(session), ["stop", "stop", "stop"]);
+      assert.deepEqual(context.extensionErrors, []);
+      assert.deepEqual(
+        context.notices.filter((notice) => notice.startsWith("error")),
+        [],
+      );
     });
-    t.after(() => session.dispose());
-    const bound = bind(context, session);
-    await hold.started;
-    await session.prompt("Continue.", { expandPromptTemplates: false });
-    assert.equal(context.setup.done, false, "the turn ran before this extension's setup");
-    hold.release();
-    await bound;
-
-    assert.equal(context.requests.length, 1);
-    assert.equal(context.requests[0]?.afterSetup, false);
-    assert.ok(leadsWithBlock(context.requests[0]), "the turn replays the signed block");
-    assert.match(JSON.stringify(context.requests[0]?.body), /Continue\./);
-    assert.equal(
-      JSON.stringify(context.requests[0]?.body).includes("Remember the synthetic"),
-      false,
-    );
-    assert.ok(customEntries(session, TEMPLATE_TYPE).length > 0);
-    assert.equal(customEntries(session, REQUEST_TYPE).length, 2, "both turns are recorded");
-
-    // After setup, compaction builds on the turn recorded in the window.
-    await session.prompt("Another turn after setup.", { expandPromptTemplates: false });
-    await session.compact();
-    const summary = context.requests.at(-1);
-    assert.ok(summary?.body["compaction"]);
-    assert.equal(summary.afterSetup, true);
-    assert.equal(
-      Boolean(activeCheckpoint(session.sessionManager.getBranch())?.retained),
-      keepRecentTokens > 0,
-    );
-    assert.deepEqual(assistantStopReasons(session), ["stop", "stop", "stop"]);
-    assert.deepEqual(context.extensionErrors, []);
-    assert.deepEqual(
-      context.notices.filter((notice) => notice.startsWith("error")),
-      [],
-    );
-  });
+  }
 }
 
 test("a user message another extension sends during session start replays the checkpoint", async (t) => {
-  const context = await fixture(t, { ...DEFAULT_CONFIG, enabled: true });
+  const context = await fixture(t, { enabled: true });
   const file = await compactedSession(context);
   const { hold, extension } = slowSessionStart("Continue.");
   const session = await openSession(context, {
@@ -332,18 +362,13 @@ test("a user message another extension sends during session start replays the ch
 
 test("compaction before the first prompt of a resumed session uses its session settings", async (t) => {
   // The configuration file turns native compaction off. The session turned it on.
-  const context = await fixture(t, { ...DEFAULT_CONFIG, enabled: false });
+  const context = await fixture(t, { enabled: false });
   const earlier = SessionManager.create(context.cwd, context.sessionDir);
   const file = earlier.getSessionFile();
   assert.ok(file);
   earlier.appendCustomEntry(
     SESSION_SETTINGS_TYPE,
-    sessionSettingsEntry(
-      earlier.getSessionId(),
-      { ...DEFAULT_CONFIG, enabled: true },
-      { changes: {} },
-      {},
-    ),
+    sessionSettingsEntry(earlier.getSessionId(), { enabled: true }, { changes: {} }, {}),
   );
   const first = await openSession(context, { sessionManager: earlier });
   await bind(context, first);
@@ -392,7 +417,7 @@ test("compaction before the first prompt of a resumed session uses its session s
 });
 
 test("a shell command and a prompt during session start keep the prompt leading", async (t) => {
-  const context = await fixture(t, { ...DEFAULT_CONFIG, enabled: true });
+  const context = await fixture(t, { enabled: true });
   const { hold, extension } = slowSessionStart();
   const session = await openSession(context, {
     slow: extension,
@@ -425,7 +450,7 @@ test("a shell command and a prompt during session start keep the prompt leading"
 });
 
 test("a new session replays nothing from the previous session at start", async (t) => {
-  const context = await fixture(t, { ...DEFAULT_CONFIG, enabled: true });
+  const context = await fixture(t, { enabled: true });
   const model = context.modelRuntime.getModel("anthropic", MODEL_ID);
   assert.ok(model);
   const holds: Hold[] = [];

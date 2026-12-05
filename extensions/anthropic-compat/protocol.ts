@@ -1,5 +1,5 @@
 import { calculateCost, type Model, type Api, type Usage } from "@earendil-works/pi-ai";
-import { MAX_INSTRUCTIONS_LENGTH } from "./config.ts";
+import { MAX_INSTRUCTIONS_LENGTH, endpointUrl, type Endpoint, type Endpoints } from "./config.ts";
 import { object, objects, type JsonObject } from "./json.ts";
 import { retainedHistory, replayRetained, type RetainedHistory } from "./tail.ts";
 
@@ -17,28 +17,45 @@ export const BOUNDARY_TYPE = "pi-anthropic-compat-boundary";
  */
 export const COMPACTION_CANCELLED_CHANNEL = "compaction:cancelled";
 
-const MODELS = new Set([
-  "claude-haiku-5-5",
-  "claude-fable-5-2",
-  "claude-fable-5-1",
-  "claude-fable-5",
-  "claude-mythos-5-1",
-  "claude-mythos-5",
-  "claude-mythos-preview",
-  "claude-opus-5",
-  "claude-opus-5-5",
-  "claude-opus-4-8",
-  "claude-opus-4-7",
-  "claude-opus-4-6",
-  "claude-sonnet-5-5",
-  "claude-sonnet-5",
-  "claude-sonnet-4-6",
-]);
+/**
+ * The configured endpoint that serves a base URL: same origin, and the endpoint path is the base
+ * URL path or a parent of it. The longest such path wins. Query and fragment are ignored.
+ */
+export function endpointFor(baseUrl: string, endpoints: Endpoints): Endpoint | undefined {
+  const target = endpointUrl(baseUrl);
+  if (target === undefined) return undefined;
+  let best: { url: string; endpoint: Endpoint } | undefined;
+  // Normalized URLs are an origin followed by an empty path or one without a trailing slash.
+  for (const [url, endpoint] of Object.entries(endpoints)) {
+    if (target !== url && !target.startsWith(`${url}/`)) continue;
+    if (!best || url.length > best.url.length) best = { url, endpoint };
+  }
+  return best?.endpoint;
+}
 
-export function eligibleModel(model: Model<Api> | undefined): model is Model<"anthropic-messages"> {
-  if (!model || model.provider !== "anthropic" || model.api !== "anthropic-messages") return false;
-  const url = new URL(model.baseUrl);
-  return url.origin === "https://api.anthropic.com" && MODELS.has(model.id);
+/**
+ * How native compaction support for a model is decided: `listed` models are supported without a
+ * request, `live` models are checked through the Models API, and `undefined` means unsupported.
+ */
+export type NativeSupport = "listed" | "live";
+
+export function nativeSupport(
+  model: Model<Api> | undefined,
+  endpoints: Endpoints,
+): NativeSupport | undefined {
+  if (!model || model.api !== "anthropic-messages") return undefined;
+  const endpoint = endpointFor(model.baseUrl, endpoints);
+  if (!endpoint) return undefined;
+  if (endpoint.models.includes(model.id)) return "listed";
+  return endpoint.liveCheck ? "live" : undefined;
+}
+
+/** A model the extension serves natively: listed at its endpoint, or subject to the live check. */
+export function nativeModel(
+  model: Model<Api> | undefined,
+  endpoints: Endpoints,
+): model is Model<"anthropic-messages"> {
+  return nativeSupport(model, endpoints) !== undefined;
 }
 
 export type Checkpoint = {

@@ -63,3 +63,56 @@ test("trusted project overrides, global defaults, and invalid project isolation"
   assert.throws(() => loadConfig(root, true, agent));
   assert.doesNotThrow(() => loadConfig(root, false, agent));
 });
+
+test("endpoints add to and replace the default endpoint by URL", () => {
+  assert.deepEqual(DEFAULT_CONFIG.endpoints, {
+    "https://api.anthropic.com": { models: [], liveCheck: true },
+  });
+  const global = parseConfig({
+    endpoints: {
+      "https://api.anthropic.com/": { models: ["claude-opus-5-5", " claude-opus-5-5 "] },
+      "https://gateway.invalid/custom/conn_1/messages#": {
+        models: ["claude-haiku-5-5"],
+        liveCheck: false,
+      },
+    },
+  });
+  assert.deepEqual(global.endpoints, {
+    "https://api.anthropic.com": { models: ["claude-opus-5-5"], liveCheck: true },
+    "https://gateway.invalid/custom/conn_1/messages": {
+      models: ["claude-haiku-5-5"],
+      liveCheck: false,
+    },
+  });
+  // A later file replaces an entry for the same URL as a whole and keeps the others.
+  const project = parseConfig(
+    { endpoints: { "https://api.anthropic.com": { liveCheck: false } } },
+    global,
+  );
+  assert.deepEqual(project.endpoints["https://api.anthropic.com"], {
+    models: [],
+    liveCheck: false,
+  });
+  assert.deepEqual(
+    project.endpoints["https://gateway.invalid/custom/conn_1/messages"],
+    global.endpoints["https://gateway.invalid/custom/conn_1/messages"],
+  );
+  assert.deepEqual(parseConfig({ enabled: true }, global).endpoints, global.endpoints);
+});
+
+test("invalid endpoints are rejected", () => {
+  for (const endpoints of [
+    [],
+    "https://api.anthropic.com",
+    { "api.anthropic.com": {} },
+    { "ftp://api.anthropic.com": {} },
+    { "https://api.anthropic.com": null },
+    { "https://api.anthropic.com": { models: "claude-opus-5-5" } },
+    { "https://api.anthropic.com": { models: [""] } },
+    { "https://api.anthropic.com": { models: [1] } },
+    { "https://api.anthropic.com": { liveCheck: "no" } },
+    { "https://api.anthropic.com": {}, "https://api.anthropic.com/": {} },
+  ]) {
+    assert.throws(() => parseConfig({ endpoints }), /endpoint/i, JSON.stringify(endpoints));
+  }
+});

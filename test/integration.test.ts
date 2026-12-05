@@ -37,7 +37,6 @@ import {
 import { PROMPT_FIRST_TYPE } from "../extensions/anthropic-compat/prompt-order.ts";
 import { block, model, summaryResponse, textResponse } from "./support/fixtures.ts";
 import { SESSION_SETTINGS_TYPE } from "../extensions/anthropic-compat/settings.ts";
-import { DEFAULT_CONFIG } from "../extensions/anthropic-compat/config.ts";
 import { sessionSettingsEntry } from "../extensions/settings-session.ts";
 
 const execute = async () => ({ content: [{ type: "text" as const, text: "ok" }], details: {} });
@@ -334,12 +333,7 @@ test("native compaction restores session configuration before requests after rel
   await session.prompt("Remember the synthetic project Lantern.");
   manager.appendCustomEntry(
     SESSION_SETTINGS_TYPE,
-    sessionSettingsEntry(
-      manager.getSessionId(),
-      { ...DEFAULT_CONFIG, enabled: true },
-      { changes: {} },
-      {},
-    ),
+    sessionSettingsEntry(manager.getSessionId(), { enabled: true }, { changes: {} }, {}),
   );
   await session.reload();
   await session.compact();

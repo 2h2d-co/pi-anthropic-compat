@@ -4,7 +4,9 @@ import {
   COMPACTION_BETA,
   CHECKPOINT_TYPE,
   checkpoint,
-  eligibleModel,
+  endpointFor,
+  nativeModel,
+  nativeSupport,
   parseSummary,
   referencedTools,
   DEFAULT_SUMMARY_INSTRUCTIONS,
@@ -14,6 +16,7 @@ import {
   toolDefinitions,
 } from "../extensions/anthropic-compat/protocol.ts";
 import { object, objects } from "../extensions/anthropic-compat/json.ts";
+import { DEFAULT_CONFIG, parseConfig } from "../extensions/anthropic-compat/config.ts";
 import {
   AnthropicRequestError,
   MAX_RETRIES,
@@ -28,29 +31,61 @@ import { block, model, summaryResponse } from "./support/fixtures.ts";
 import { requireCompletedTools } from "../extensions/anthropic-compat/runtime.ts";
 import type { AssistantMessage, ToolResultMessage } from "@earendil-works/pi-ai";
 
-test("only documented direct Anthropic models are eligible", () => {
-  assert.equal(eligibleModel(model), true);
-  assert.equal(eligibleModel({ ...model, id: "claude-opus-5-5" }), true);
-  assert.equal(eligibleModel({ ...model, id: "claude-opus-5-5-preview" }), false);
-  assert.equal(eligibleModel({ ...model, id: "claude-sonnet-5-5" }), true);
-  assert.equal(eligibleModel({ ...model, id: "claude-sonnet-5-5-preview" }), false);
+test("the default endpoint serves every Anthropic Messages model on api.anthropic.com", () => {
+  const endpoints = DEFAULT_CONFIG.endpoints;
+  // No model list is built in: every model there is checked live.
+  for (const id of [model.id, "claude-opus-5-5", "claude-haiku-4-5", "claude-next-6"]) {
+    assert.equal(nativeSupport({ ...model, id }, endpoints), "live");
+  }
+  // The provider name does not matter, so a second provider with its own key qualifies.
+  assert.equal(nativeSupport({ ...model, provider: "anthropic-api" }, endpoints), "live");
   assert.equal(
-    eligibleModel({ ...model, id: "claude-opus-5-5", baseUrl: "https://proxy.invalid" }),
-    false,
+    nativeSupport({ ...model, baseUrl: "https://api.anthropic.com/" }, endpoints),
+    "live",
   );
-  assert.equal(eligibleModel({ ...model, id: "claude-opus-5-5", provider: "openrouter" }), false);
-  assert.equal(eligibleModel({ ...model, id: "claude-haiku-4-5" }), false);
-  assert.equal(eligibleModel({ ...model, id: "claude-haiku-5-5" }), true);
-  assert.equal(eligibleModel({ ...model, id: "claude-fable-5-2" }), true);
-  assert.equal(eligibleModel({ ...model, id: "claude-haiku-5-5-preview" }), false);
-  assert.equal(eligibleModel({ ...model, id: "claude-haiku-5-5", provider: "openrouter" }), false);
+  assert.equal(nativeSupport({ ...model, baseUrl: "https://proxy.invalid" }, endpoints), undefined);
   assert.equal(
-    eligibleModel({ ...model, id: "claude-haiku-5-5", baseUrl: "https://proxy.invalid" }),
-    false,
+    nativeSupport({ ...model, baseUrl: "https://api.anthropic.com.proxy.invalid" }, endpoints),
+    undefined,
   );
-  assert.equal(eligibleModel({ ...model, baseUrl: "https://proxy.invalid" }), false);
-  assert.equal(eligibleModel({ ...model, provider: "openrouter" }), false);
-  assert.equal(eligibleModel(undefined), false);
+  assert.equal(
+    nativeSupport({ ...model, baseUrl: "http://api.anthropic.com" }, endpoints),
+    undefined,
+  );
+  assert.equal(nativeSupport({ ...model, api: "openai-completions" }, endpoints), undefined);
+  assert.equal(nativeSupport({ ...model, baseUrl: "not a url" }, endpoints), undefined);
+  assert.equal(nativeSupport(undefined, endpoints), undefined);
+  assert.equal(nativeModel(model, endpoints), true);
+  assert.equal(nativeModel(model, {}), false);
+});
+
+test("configured endpoints match by origin and path prefix and list known models", () => {
+  const { endpoints } = parseConfig({
+    endpoints: {
+      "https://api.anthropic.com": { models: ["claude-opus-5-5"] },
+      "https://gateway.invalid/custom/conn_1/messages#": {
+        liveCheck: false,
+        models: ["claude-opus-5-5"],
+      },
+      "https://gateway.invalid/custom": {},
+    },
+  });
+  const at = (baseUrl: string, id = "claude-opus-5-5") =>
+    nativeSupport({ ...model, id, baseUrl }, endpoints);
+  assert.equal(at("https://api.anthropic.com"), "listed");
+  assert.equal(at("https://api.anthropic.com", "claude-haiku-5-5"), "live");
+  // A Pi base URL can end in a fragment or carry a query; neither affects matching.
+  assert.equal(at("https://gateway.invalid/custom/conn_1/messages#"), "listed");
+  assert.equal(at("https://gateway.invalid/custom/conn_1/messages?beta=true"), "listed");
+  assert.equal(at("https://gateway.invalid/custom/conn_1/messages/"), "listed");
+  // Without live checks, only listed models are served.
+  assert.equal(at("https://gateway.invalid/custom/conn_1/messages", "claude-haiku-5-5"), undefined);
+  // The longest matching path wins, and paths match whole segments.
+  assert.equal(at("https://gateway.invalid/custom/conn_2/messages", "claude-haiku-5-5"), "live");
+  assert.equal(at("https://gateway.invalid/customer/messages"), undefined);
+  assert.equal(at("https://gateway.invalid"), undefined);
+  assert.equal(at("https://gateway.invalid:8443/custom"), undefined);
+  assert.equal(endpointFor("https://gateway.invalid/custom/x", endpoints)?.liveCheck, true);
 });
 
 test("replay preserves all opaque fields and appends rather than replaces beta headers", () => {
