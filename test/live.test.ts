@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
@@ -19,6 +19,7 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
+import { calculateCost, type Usage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import extension from "../extensions/index.ts";
 import { object, objects, type JsonObject } from "../extensions/anthropic-compat/json.ts";
@@ -32,8 +33,15 @@ import { PROMPT_FIRST_TYPE } from "../extensions/anthropic-compat/prompt-order.t
 import { describeFailure, errorLog } from "./support/error-log.ts";
 import { NEWEST_CLAUDE_MODELS } from "./support/live-models.ts";
 import { isolatePromptPatcher } from "./support/prompt-patcher.ts";
+import { UsageLedger } from "./support/usage-log.ts";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Tokens and cost of every live test, reported per test and for the whole run. */
+const liveUsage = new UsageLedger();
+after((context) => {
+  liveUsage.report(context);
+});
 
 /** The prompts call it "project Lantern", so models may answer with either name. */
 function assertProjectLantern(value: unknown): void {
@@ -188,6 +196,10 @@ async function liveSession(
     ...(options.customTools ? { customTools: options.customTools } : {}),
   });
   t.after(() => session.dispose());
+  // The session is in memory, so its usage is read before the test ends, also when it fails.
+  t.after(() => {
+    liveUsage.recordEntries(t, manager.getEntries());
+  });
   const errors = errorLog(t);
   session.subscribe((event) => {
     if (event.type === "message_end") errors.response(event.message);
@@ -789,6 +801,29 @@ function inlineTools(request: JsonObject): unknown[] {
  * Anthropic accepts it only when every replayed thinking block still follows the prefix it was
  * generated after. Only the status and error category are inspected.
  */
+/**
+ * Pi's usage record, with its catalog cost, for the `usage` object of a non-streaming Anthropic
+ * response.
+ */
+function replayUsage(model: Parameters<typeof calculateCost>[0], value: unknown): Usage {
+  const counts = value === undefined ? {} : object(value);
+  const count = (key: string) => {
+    const tokens = counts[key];
+    return typeof tokens === "number" ? tokens : 0;
+  };
+  const usage: Usage = {
+    input: count("input_tokens"),
+    output: count("output_tokens"),
+    cacheRead: count("cache_read_input_tokens"),
+    cacheWrite: count("cache_creation_input_tokens"),
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  usage.totalTokens = usage.input + usage.output + usage.cacheRead + usage.cacheWrite;
+  usage.cost = calculateCost(model, usage);
+  return usage;
+}
+
 async function enforcedReplay(send: typeof fetch, request: Request): Promise<Response> {
   const body = object(await request.clone().json());
   const headers = new Headers(request.headers);
@@ -916,7 +951,12 @@ for (const modelId of NEWEST_CLAUDE_MODELS) {
       );
       const replay = await enforcedReplay(run.send, run.continuation);
       assert.equal(replay.status, 200, "Enforced replay must accept the earlier thinking.");
-      await replay.body?.cancel();
+      // The accepted replay is billed but bypasses the session, so its usage is added here.
+      liveUsage.recordRequest(
+        t,
+        `${run.model.provider}/${run.model.id}`,
+        replayUsage(run.model, object(await replay.json())["usage"]),
+      );
       assert.equal(
         run.manager
           .getBranch()

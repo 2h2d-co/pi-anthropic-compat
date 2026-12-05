@@ -5,7 +5,7 @@ import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink } from "node:
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { getModel } from "@earendil-works/pi-ai/compat";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -20,8 +20,15 @@ import { describeFailure, errorLog } from "./support/error-log.ts";
 import { NEWEST_CLAUDE_MODELS } from "./support/live-models.ts";
 import { archiveEntries, packageArchive } from "./support/package-archive.ts";
 import { isolatePromptPatcher } from "./support/prompt-patcher.ts";
+import { UsageLedger } from "./support/usage-log.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Tokens and cost of every live test, reported per test and for the whole run. */
+const liveUsage = new UsageLedger();
+after((context) => {
+  liveUsage.report(context);
+});
 
 function isRpcClientModule(value: unknown): value is RpcClientModule {
   return (
@@ -121,7 +128,12 @@ for (const {
       const endpointUrl = endpoint ? liveEndpoint() : undefined;
       const provider = endpoint ? ENDPOINT_PROVIDER : "anthropic";
       const temporary = await mkdtemp(join(tmpdir(), "anthropic-packaged-cli-"));
-      t.after(() => rm(temporary, { recursive: true, force: true }));
+      const sessionFile = join(temporary, "session.jsonl");
+      // Usage is read from the session before the session is removed, also when the test fails.
+      t.after(async () => {
+        await liveUsage.record(t, sessionFile);
+        await rm(temporary, { recursive: true, force: true });
+      });
       const archive = await packageArchive(root, temporary, process.env["PI_PACKAGE_ARCHIVE"]);
       const expected = (await readFile(join(root, ".github/npm-package-files"), "utf8"))
         .trim()
@@ -212,7 +224,6 @@ for (const {
             : {}),
         }),
       );
-      const sessionFile = join(temporary, "session.jsonl");
       const strictFixture = join(temporary, "strict-fixture.js");
       if (strictLimit) await writeFile(strictFixture, STRICT_FIXTURE);
       const clientOptions = {

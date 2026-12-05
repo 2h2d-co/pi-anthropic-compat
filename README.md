@@ -483,6 +483,14 @@ must forward native compaction and serve the newest models. Releases use
 `https://api.anthropic.com` with an Anthropic API key. Without both variables those tests
 fail.
 The default test suite and CI skip live tests.
+Every live test reports its measured usage as a test diagnostic, also when it fails: requests
+and input, cache-write, cache-read, and output tokens per provider and model, with the cost Pi
+records for them. That covers every response, compaction summary, and usage entry in the
+test's Pi session, and the enforced replay that Anthropic accepts. The rejected replays and
+controls are not billed. Each live test file ends with totals per model and the cost per
+provider. Pi prices the requests at its catalog rates. Pi's `anthropic` provider with a Claude
+subscription login is not billed per token, so its figure is what the same requests would cost
+at API prices.
 Anthropic live runs keep normal tools, extensions, capabilities, and resource
 loading enabled. Test state and prompt-patcher rules are isolated without
 restricting the available tools.
