@@ -479,8 +479,9 @@ shell command, where retained-message compaction must succeed. Each model also r
 retained-message compaction through a `models.json` provider at a configured endpoint
 that lists the model with live checks off. Set `PI_ANTHROPIC_LIVE_ENDPOINT` to that
 provider's Pi base URL and `PI_ANTHROPIC_LIVE_ENDPOINT_KEY` to its key. The endpoint
-must forward native compaction and serve the newest models, as an OpenCode Console
-connection to an Anthropic key does. Without both variables those tests fail.
+must forward native compaction and serve the newest models. Releases use
+`https://api.anthropic.com` with an Anthropic API key. Without both variables those tests
+fail.
 The default test suite and CI skip live tests.
 Anthropic live runs keep normal tools, extensions, capabilities, and resource
 loading enabled. Test state and prompt-patcher rules are isolated without

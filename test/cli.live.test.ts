@@ -75,8 +75,8 @@ const ENDPOINT_VARIABLE = "PI_ANTHROPIC_LIVE_ENDPOINT";
 const ENDPOINT_KEY_VARIABLE = "PI_ANTHROPIC_LIVE_ENDPOINT_KEY";
 
 /**
- * The Pi base URL of an Anthropic Messages endpoint that forwards native compaction, such as an
- * OpenCode Console connection to an Anthropic key, and the key Pi sends to it. Both come from the
+ * The Pi base URL of an Anthropic Messages endpoint that forwards native compaction, such as
+ * `https://api.anthropic.com`, and the key Pi sends to it. Both come from the
  * environment, so no account-specific value is committed.
  */
 function liveEndpoint(): string {
