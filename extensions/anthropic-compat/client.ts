@@ -88,8 +88,8 @@ async function readResponse(response: Response): Promise<JsonObject> {
   }
   try {
     return object(await response.json());
-    // oxlint-disable-next-line eslint/preserve-caught-error -- JSON parser errors can expose raw provider response bodies.
   } catch {
+    // oxlint-disable-next-line eslint/preserve-caught-error -- JSON parser errors can expose raw provider response bodies.
     throw new Error("Anthropic returned an invalid JSON response. History was preserved.");
   }
 }
