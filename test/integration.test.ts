@@ -1311,20 +1311,14 @@ for (const keepRecentTokens of [0, 1]) {
     const turn = requests.at(-1);
     assert.ok(turn && !turn["compaction"]);
     assert.doesNotMatch(JSON.stringify(turn), /"report"/);
-    const summaries = () => requests.filter((request) => request["compaction"]);
-    if (keepRecentTokens === 0) {
-      await session.compact();
-      const summary = summaries().at(-1);
-      assert.ok(summary);
-      assert.deepEqual(summary["tools"], turn["tools"]);
-      assert.doesNotMatch(JSON.stringify(summary), /"report"/);
-    } else {
-      // The tool change redefined `codemode`, so Pi's compacted snapshot
-      // declares tools differently from the turn. Keep-tail cancels before
-      // billing, as for any tool update.
-      await assert.rejects(session.compact(), /cancelled/);
-      assert.equal(summaries().length, 0);
-    }
+    // Pi 1.9.0 lists the callable tools in the system prompt, not in the `codemode`
+    // description, so adding `report` leaves the declared tools unchanged and
+    // keep-tail compaction proceeds.
+    await session.compact();
+    const summary = requests.filter((request) => request["compaction"]).at(-1);
+    assert.ok(summary);
+    assert.deepEqual(summary["tools"], turn["tools"]);
+    assert.doesNotMatch(JSON.stringify(summary), /"report"/);
     await session.prompt("Continue.");
     const last = session.messages.at(-1);
     assert.ok(last?.role === "assistant" && last.stopReason === "stop", JSON.stringify(last));
