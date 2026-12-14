@@ -43,7 +43,7 @@
     "@earendil-works/pi-tui": "1.10.0",
     "@types/node": "22.20.7",
     "node-pty": "1.2.0-beta.19",
-    "oxfmt": "0.81.0",
+    "oxfmt": "0.82.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
     "pi-system-prompt-patcher": "0.0.23",
