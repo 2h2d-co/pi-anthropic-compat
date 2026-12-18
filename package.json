@@ -47,7 +47,7 @@
     "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "pi-system-prompt-patcher": "0.0.23",
-    "typebox": "1.4.8",
+    "typebox": "1.4.9",
     "typescript": "7.0.2"
   },
   "peerDependencies": {
