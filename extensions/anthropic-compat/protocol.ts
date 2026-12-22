@@ -385,9 +385,14 @@ export function parseSummary(response: JsonObject, model: Model<Api>) {
     const stop = response["stop_reason"];
     const reason =
       typeof stop === "string" &&
-      ["max_tokens", "model_context_window_exceeded", "refusal", "tool_use", "end_turn"].includes(
-        stop,
-      )
+      [
+        "max_tokens",
+        "model_context_window_exceeded",
+        "refusal",
+        "tool_use",
+        "end_turn",
+        "schema_enforcement_failed",
+      ].includes(stop)
         ? stop
         : "invalid response";
     throw new Error(`Native compaction produced no summary (${reason}). History was preserved.`);

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Require Pi `>=1.11.0 <1.12.0`.
+
+### Fixed
+
+- Retry a compaction summary request once with `strict: "prefer"` tools non-strict when Anthropic
+  rejects a strict tool schema for an unsupported non-JSON-Schema keyword (matching Pi 1.11.0's
+  strict-tool rejection handling for Claude 5.6 and later).
+- Report `schema_enforcement_failed` instead of `invalid response` when a summary request stops
+  with that Claude 5.6+ stop reason.
+
 ## [0.0.30] - 2026-12-12
 
 ### Changed

@@ -11,13 +11,15 @@ export function betaHeaders(original: Headers): Headers {
 }
 
 /**
- * Error messages Anthropic returns when the strict tool set exceeds its limits. Pi retries a
- * rejected turn once with `strict: "prefer"` tools non-strict when one of them appears.
+ * Error messages Anthropic returns when it rejects the request's strict tools (limits or
+ * unsupported keywords in strict schemas). Pi retries a rejected turn once with
+ * `strict: "prefer"` tools non-strict when one of them appears.
  */
 export const STRICT_TOOL_LIMIT_MESSAGES = [
   "The compiled grammar is too large",
   "Too many strict tools (",
   "Schemas contains too many parameters with union types (",
+  "is not supported, because it is not a JSON Schema keyword",
 ] as const;
 
 /** Anthropic rejected the request's strict tool set. */

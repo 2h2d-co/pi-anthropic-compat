@@ -310,12 +310,16 @@ test("summary accounting includes compaction iterations exactly once", () => {
     "tool_use",
     "end_turn",
     "model_context_window_exceeded",
+    "schema_enforcement_failed",
   ]) {
-    assert.throws(
-      () => parseSummary({ ...response, stop_reason: reason, content: [] }, model),
-      /no summary/,
-    );
+    assert.throws(() => parseSummary({ ...response, stop_reason: reason, content: [] }, model), {
+      message: `Native compaction produced no summary (${reason}). History was preserved.`,
+    });
   }
+  assert.throws(
+    () => parseSummary({ ...response, stop_reason: "unexpected_reason", content: [] }, model),
+    { message: "Native compaction produced no summary (invalid response). History was preserved." },
+  );
   assert.throws(
     () => parseSummary({ ...response, content: [{ ...block, content: null }] }, model),
     /nonempty/,
@@ -562,7 +566,10 @@ test("strict tool limit rejections are recognized without exposing the provider 
     );
   const rejection = (type: string, message: string) =>
     JSON.stringify({ type: "error", error: { type, message: `${message} private detail` } });
-  for (const limit of STRICT_TOOL_LIMIT_MESSAGES) {
+  for (const limit of [
+    ...STRICT_TOOL_LIMIT_MESSAGES,
+    "is not supported, because it is not a JSON Schema keyword",
+  ]) {
     await assert.rejects(send(400, rejection("invalid_request_error", limit)), (error) => {
       assert.ok(error instanceof StrictToolLimitError);
       assert.equal(

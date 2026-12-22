@@ -2,9 +2,9 @@
 
 Native Anthropic compatibility for Pi, starting with signed on-demand compaction.
 
-Requires Pi `>=1.10.0 <1.11.0` and Node.js 22.19 or newer. Releases are
-validated against Pi 1.10.0. The extension refuses to load on a Pi older than
-1.10.0, because Pi does not enforce the package's peer range when it installs
+Requires Pi `>=1.11.0 <1.12.0` and Node.js 22.19 or newer. Releases are
+validated against Pi 1.11.0. The extension refuses to load on a Pi older than
+1.11.0, because Pi does not enforce the package's peer range when it installs
 packages.
 
 ## Install
@@ -49,7 +49,8 @@ Pi's separate setting with the same name does not control the native boundary.
 ### Strict tool limits
 
 Anthropic rejects a request whose strict tools exceed its limits, such as more
-than 20 strict tools. Pi then retries the turn once with `strict: "prefer"` tools
+than 20 strict tools, or include a keyword outside JSON Schema in a strict tool
+schema (Claude 5.6 and later). Pi then retries the turn once with `strict: "prefer"` tools
 non-strict and sends the session's later turns non-strict until Pi restarts. The
 extension records only the request Anthropic accepted. Compaction follows Pi.
 When the last recorded turn sent those tools non-strict, the summary request does
@@ -121,7 +122,7 @@ cancels keep-tail compaction before any summary request.
 
 Pi synthesizes effort-control messages around responses from models whose
 catalog entry sets `compat.supportsMidConvoEffort`: Fable 5.2, Fable 5.1, Opus 5,
-Opus 5.5, Sonnet 5.5, and Haiku 5.5 in Pi 1.10.0. The extension
+Opus 5.6, Opus 5.5, Sonnet 5.6, Sonnet 5.5, and Haiku 5.5 in Pi 1.11.0. The extension
 removes only a verified duplicate boundary instruction that was already
 summarized. It preserves every instruction inside the retained range.
 
@@ -349,10 +350,10 @@ OpenCode Console connection to an Anthropic key:
 {
   "endpoints": {
     "https://api.anthropic.com": {
-      "models": ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]
+      "models": ["claude-fable-5-2", "claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"]
     },
     "https://opencode.ai/inference/custom/<connection-id>/messages": {
-      "models": ["claude-opus-5-5", "claude-sonnet-5-5"],
+      "models": ["claude-opus-5-6", "claude-sonnet-5-6"],
       "liveCheck": false
     }
   }
@@ -430,7 +431,7 @@ them in that window, and the extension handles them before its own
 their test processes, so in-process tests read the repository Pi's own metadata.
 Ordinary `pi` launches are unaffected.
 
-Live tests make billed Fable 5.2, Fable 5.1, Opus 5.5, Sonnet 5.5, and Haiku 5.5 requests
+Live tests make billed Fable 5.2, Fable 5.1, Opus 5.6, Sonnet 5.6, and Haiku 5.5 requests
 at `low` effort:
 
 ```sh
@@ -448,8 +449,8 @@ keep-tail compaction, unchanged replay, usage, and fact recovery. Two negative c
 must return thinking-prefix errors after deliberate system and history changes.
 Low effort can omit thinking on simple tasks, so the fixture includes a
 multi-step arithmetic problem. A response without thinking fails the test.
-The remaining SDK and CLI tests run on each of the newest models: Fable 5.2, Opus 5.5,
-Sonnet 5.5, and Haiku 5.5. Fable 5.1 runs only the retained-thinking test.
+The remaining SDK and CLI tests run on each of the newest models: Fable 5.2, Opus 5.6,
+Sonnet 5.6, and Haiku 5.5. Fable 5.1 runs only the retained-thinking test.
 One test adds a tool mid-conversation, which Pi sends as an inline tool
 definition, compacts the full history, and requires a call to the added tool afterwards.
 Its summary request follows a finished response and must read everything the last turn cached.
