@@ -49,8 +49,8 @@ Pi's separate setting with the same name does not control the native boundary.
 ### Strict tool limits
 
 Anthropic rejects a request whose strict tools exceed its limits, such as more
-than 20 strict tools, or include a keyword outside JSON Schema in a strict tool
-schema (Claude 5.6 and later). Pi then retries the turn once with `strict: "prefer"` tools
+than 20 strict tools (256 on Opus 5.6 and Sonnet 5.6), or include a keyword
+outside JSON Schema in a strict tool schema (Claude 5.6 and later). Pi then retries the turn once with `strict: "prefer"` tools
 non-strict and sends the session's later turns non-strict until Pi restarts. The
 extension records only the request Anthropic accepted. Compaction follows Pi.
 When the last recorded turn sent those tools non-strict, the summary request does

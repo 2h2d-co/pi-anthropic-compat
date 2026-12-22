@@ -64,10 +64,10 @@ const READ_FACTS =
 const scenarios = NEWEST_CLAUDE_MODELS.flatMap((modelId) => [
   { modelId, keepRecentTokens: 0, strictLimit: false },
   { modelId, keepRecentTokens: 1, strictLimit: false },
-  // Pi's strict built-in tools plus these exceed Anthropic's limit of 20 strict tools, so Anthropic
-  // rejects the first turn and Pi sends the session's turns with preferred strict tools non-strict.
-  // Compaction must follow, and such sessions compact the full history even when retention is
-  // configured.
+  // Pi's strict built-in tools plus these exceed Anthropic's strict tool limit (20 on Fable 5.2
+  // and Haiku 5.5; 256 on Opus 5.6 and Sonnet 5.6), so Anthropic rejects the first turn and Pi
+  // sends the session's turns with preferred strict tools non-strict. Compaction must follow, and
+  // such sessions compact the full history even when retention is configured.
   { modelId, keepRecentTokens: 0, strictLimit: true },
   { modelId, keepRecentTokens: 1, strictLimit: true },
   // A shell command before the first prompt comes first in Pi's transcript. The extension moves
@@ -94,17 +94,23 @@ function liveEndpoint(): string {
   );
   return baseUrl;
 }
-const STRICT_FIXTURE_TOOLS = 21;
-const STRICT_FIXTURE = `export default function (pi) {
-  for (let index = 0; index < ${STRICT_FIXTURE_TOOLS}; index++) {
+// Anthropic caps strict tools at 20 on Fable 5.2 and Haiku 5.5, and at 256 on Opus 5.6 and
+// Sonnet 5.6. Keep the definitions compact to limit request size on the 5.6 tests.
+const STRICT_FIXTURE_TOOLS: Record<string, number> = {
+  "claude-opus-5-6": 257,
+  "claude-sonnet-5-6": 257,
+};
+const DEFAULT_STRICT_FIXTURE_TOOLS = 21;
+const strictFixtureSource = (toolCount: number) => `export default function (pi) {
+  for (let index = 0; index < ${toolCount}; index++) {
     pi.registerTool({
-      name: \`strict_fixture_\${index}\`,
-      label: \`Strict fixture \${index}\`,
-      description: "Synthetic test tool. Never call it.",
+      name: \`s\${index}\`,
+      label: \`S\${index}\`,
+      description: "Unused.",
       parameters: {
         type: "object",
-        properties: { value: { type: "string" } },
-        required: ["value"],
+        properties: { v: { type: "string" } },
+        required: ["v"],
         additionalProperties: false,
       },
       constrainedSampling: { type: "json_schema", strict: "prefer" },
@@ -225,7 +231,12 @@ for (const {
         }),
       );
       const strictFixture = join(temporary, "strict-fixture.js");
-      if (strictLimit) await writeFile(strictFixture, STRICT_FIXTURE);
+      if (strictLimit) {
+        await writeFile(
+          strictFixture,
+          strictFixtureSource(STRICT_FIXTURE_TOOLS[modelId] ?? DEFAULT_STRICT_FIXTURE_TOOLS),
+        );
+      }
       const clientOptions = {
         cliPath: cli,
         cwd: temporary,
