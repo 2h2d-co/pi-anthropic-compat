@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { objects } from "../../extensions/anthropic-compat/json.ts";
+import { object, objects } from "../../extensions/anthropic-compat/json.ts";
 
 // An explicitly supplied candidate must never fall back to packing the worktree.
 export async function packageArchive(
@@ -17,19 +17,24 @@ export async function packageArchive(
     assert.ok((await stat(archive)).isFile(), `PI_PACKAGE_ARCHIVE ${supplied} is not a file.`);
     return archive;
   }
+  // npm 12 keys the result by package name.
   const packed = objects(
-    JSON.parse(
-      execFileSync(
-        "npm",
-        [
-          "pack",
-          "--json",
-          "--ignore-scripts",
-          "--allow-directory=all",
-          "--pack-destination",
-          temporary,
-        ],
-        { cwd: root, encoding: "utf8" },
+    Object.values(
+      object(
+        JSON.parse(
+          execFileSync(
+            "npm",
+            [
+              "pack",
+              "--json",
+              "--ignore-scripts",
+              "--allow-directory=all",
+              "--pack-destination",
+              temporary,
+            ],
+            { cwd: root, encoding: "utf8" },
+          ),
+        ),
       ),
     ),
   );

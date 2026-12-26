@@ -14,7 +14,8 @@ test("npm archive matches the explicit public-file allowlist", () => {
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
-  const packages = objects(JSON.parse(output));
+  // npm 12 keys the result by package name.
+  const packages = objects(Object.values(object(JSON.parse(output))));
   assert.equal(packages.length, 1);
   const files = objects(object(packages[0])["files"]).map((file) => {
     const path = file["path"];

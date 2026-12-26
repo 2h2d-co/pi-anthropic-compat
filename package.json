@@ -41,7 +41,7 @@
     "@earendil-works/pi-ai": "1.12.0",
     "@earendil-works/pi-coding-agent": "1.12.0",
     "@earendil-works/pi-tui": "1.12.0",
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "node-pty": "1.2.0-beta.19",
     "oxfmt": "0.83.0",
     "oxlint": "1.98.0",

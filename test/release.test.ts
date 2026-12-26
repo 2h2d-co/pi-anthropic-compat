@@ -75,9 +75,14 @@ for (const [liveStatus, description] of [
               liveStatus === "rebuild-mismatch" && signed ? "different archive" : candidate,
             );
             archives.push(archive);
-            stdout = JSON.stringify([
-              { name: "pi-anthropic-compat", version: "0.0.3", filename, files },
-            ]);
+            stdout = JSON.stringify({
+              "pi-anthropic-compat": {
+                name: "pi-anthropic-compat",
+                version: "0.0.3",
+                filename,
+                files,
+              },
+            });
           } else if (verb === "run") {
             assert.deepEqual(args.slice(2), ["test:live"]);
             assert.equal(cwd, root);
